@@ -33,7 +33,9 @@ The frontend generates `PAYLOAD` from:
 - Supports macOS and Ubuntu.
 - Writes `WARPGATE_API_KEY` to the user's Shell configuration.
 - Replaces previous `WARPGATE_API_KEY` assignments.
-- Writes the complete configuration to `~/.codex/config.toml`.
+- Preserves the existing `~/.codex/config.toml` content.
+- Sets the user-selected `model_provider` at the beginning.
+- Adds the matching user-generated provider section at the end.
 - Backs up existing files before modification.
 - Prompts the user to reopen the terminal and Codex.
 

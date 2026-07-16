@@ -149,7 +149,53 @@ QUOTED_API_KEY=$(printf '%s' "$API_KEY" | sed "s/'/'\\\\''/g")
   printf '\nexport WARPGATE_API_KEY='"'"'%s'"'"'\n' "$QUOTED_API_KEY"
 } > "$SHELL_CONFIG"
 
-cp "$CONFIG_FILE" "$CODEX_CONFIG"
+# Read the selected provider name from the user-generated config.toml.
+PROVIDER_NAME=$(sed -n \
+  's/^[[:space:]]*model_provider[[:space:]]*=[[:space:]]*"\([A-Za-z0-9_-][A-Za-z0-9_-]*\)"[[:space:]]*$/\1/p' \
+  "$CONFIG_FILE" | head -n 1)
+[ -n "$PROVIDER_NAME" ] || \
+  die 'configToml must contain a valid model_provider assignment.'
+
+# Extract the matching provider section from configToml. Its contents remain
+# entirely user-controlled; the installer does not hard-code provider values.
+awk -v section="[model_providers.${PROVIDER_NAME}]" '
+  $0 == section { in_provider_section = 1 }
+  in_provider_section && $0 != section && /^[[:space:]]*\[/ { exit }
+  in_provider_section { print }
+' "$CONFIG_FILE" > "$TMP_DIR/provider-config.toml"
+[ -s "$TMP_DIR/provider-config.toml" ] || \
+  die "configToml must contain [model_providers.${PROVIDER_NAME}]."
+
+# Preserve the existing Codex configuration while replacing only the active
+# model provider and the matching provider section. This keeps the operation
+# idempotent and avoids duplicate TOML keys or sections on repeated runs.
+if [ -f "$CODEX_CONFIG" ]; then
+  awk -v section="[model_providers.${PROVIDER_NAME}]" '
+    BEGIN { in_warpgate_section = 0 }
+    /^[[:space:]]*model_provider[[:space:]]*=/ { next }
+    $0 == section {
+      in_warpgate_section = 1
+      next
+    }
+    in_warpgate_section && /^[[:space:]]*\[/ {
+      in_warpgate_section = 0
+    }
+    !in_warpgate_section { print }
+  ' "$CODEX_CONFIG" > "$TMP_DIR/existing-config.toml"
+else
+  : > "$TMP_DIR/existing-config.toml"
+fi
+
+{
+  printf 'model_provider = "%s"\n' "$PROVIDER_NAME"
+  if [ -s "$TMP_DIR/existing-config.toml" ]; then
+    printf '\n'
+    cat "$TMP_DIR/existing-config.toml"
+  fi
+  printf '\n'
+  cat "$TMP_DIR/provider-config.toml"
+} > "$CODEX_CONFIG"
+
 chmod 600 "$SHELL_CONFIG" "$CODEX_CONFIG"
 
 printf '\nCodex configuration completed successfully.\n'
